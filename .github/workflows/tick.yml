@@ -1,0 +1,44 @@
+# Runs one keeper tick on a schedule. Free on a public repository.
+# Secrets (Settings > Secrets and variables > Actions):
+#   KEEPER_KEYPAIR_JSON   the devnet keeper key (the contents of its JSON key file). A hot key set with `set_keeper`, not the admin key.
+#   RPC_URLS              optional: comma separated devnet RPC URLs tried in order (a private endpoint first, then the public one)
+#   HERMES_API_KEY        optional: a Pyth Hermes key; without it the public Hermes endpoint is used
+# Variables (same page, Variables tab):
+#   KEEP                  e.g. "SOL:1,BTC:1,ETHBTC:1" (asset:epoch pairs to keep a market open for); empty = settle and clean up only
+#   POOL                  "1" to fund new markets from the treasury pool
+#   SEED_USDC             USDC per new market, e.g. 200
+# A failed run (a stuck market, a low keeper balance, no RPC) emails the repository owner through GitHub's normal failed-workflow notification.
+name: keeper tick
+on:
+  schedule:
+    - cron: "*/5 * * * *"      # GitHub may start this late under load; every step is safe to run late or twice
+  workflow_dispatch: {}
+concurrency:
+  group: keeper-tick
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: keeper/pnpm-lock.yaml }
+      - name: install
+        working-directory: keeper
+        run: pnpm install --frozen-lockfile
+      - name: tick
+        working-directory: keeper
+        run: pnpm tick
+        env:
+          KEYPAIR_JSON: ${{ secrets.KEEPER_KEYPAIR_JSON }}
+          RPC_URLS: ${{ secrets.RPC_URLS }}
+          HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
+          HERMES_URL: ${{ vars.HERMES_URL || 'https://hermes.pyth.network' }}
+          KEEP: ${{ vars.KEEP }}
+          POOL: ${{ vars.POOL }}
+          SEED_USDC: ${{ vars.SEED_USDC || '200' }}

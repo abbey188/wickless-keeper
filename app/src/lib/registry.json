@@ -1,0 +1,21 @@
+{
+  "_note": "The single list of what the product trades. The app, the keeper and the setup script all read this file; nothing else lists assets or pairs. Feed ids are Pyth Hermes ids (public). firstTable is the index of the asset's first pricing table in app/src/lib/engine/kernels.ts (single assets: 4h, 24h, 3d; pairs: 4h, 24h). A pair is the ratio a / b of two feeds. Add a pair: fit its tables (tools/fit_kernels.py), regenerate kernels.ts, add one entry here, run keeper setup with PAIR_ASSETS.",
+  "feeds": {
+    "SOL": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d",
+    "BTC": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+    "ETH": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+    "DOGE": "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c"
+  },
+  "assets": {
+    "SOL": { "name": "Solana", "firstTable": 4 },
+    "ETH": { "name": "Ether", "firstTable": 10 },
+    "BTC": { "name": "Bitcoin", "firstTable": 7 },
+    "DOGE": { "name": "Dogecoin", "firstTable": 13 }
+  },
+  "pairs": {
+    "ETHBTC": { "a": "ETH", "b": "BTC", "name": "ETH / BTC", "coeffKey": "ETH/BTC", "firstTable": 20 },
+    "BTCSOL": { "a": "BTC", "b": "SOL", "name": "BTC / SOL", "coeffKey": "BTC/SOL", "firstTable": 16 },
+    "ETHSOL": { "a": "ETH", "b": "SOL", "name": "ETH / SOL", "coeffKey": "ETH/SOL", "firstTable": 18 },
+    "DOGESOL": { "a": "DOGE", "b": "SOL", "name": "DOGE / SOL", "coeffKey": "DOGE/SOL", "firstTable": 22 }
+  }
+}
