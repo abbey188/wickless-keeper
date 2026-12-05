@@ -56,3 +56,7 @@ A failed workflow run emails the repository owner by default (Settings, Notifica
 | Exit 1, low keeper balance | Fees and any vault seeding spend SOL or USDC | Top up the keeper address |
 | Exit 1, key is neither keeper nor admin | `set_keeper` was changed | Put the current keeper's key in the secret |
 | `429 Too Many Requests` in the log | Public RPC rate limit | Add a private RPC URL first in `RPC_URLS` |
+
+## A volatility forecast outside the on-chain band is a warning, not a failure
+
+When the keeper's forecast for an asset and epoch falls outside that epoch's on-chain volatility band, it opens no market for it (it never clamps). The keeper itself is healthy and keeps settling everything else, so the tick prints `WARNING:` and lists it under `warnings` in the health report, but exits 0. Before this change the tick exited 1 and GitHub emailed the owner on every five minute run. A stuck market, a low keeper balance or a wrong key still exit 1. To clear the warning, re-centre the band with the admin key: `tsx src/bounds.ts` for a dry run, then `--apply`.

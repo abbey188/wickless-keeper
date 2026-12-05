@@ -63,7 +63,10 @@ async function main() {
   const waiting = open.filter((m) => t >= Number(m.account.expiryTs));                       // expired, not settled or voided yet
   const stuck = waiting.filter((m) => t >= Number(m.account.expiryTs) + Number(m.account.voidGraceSecs) * 2);   // long past the point anyone could void it
   const pool: any = await c.program.account.pool.fetchNullable(P.pool);
-  const problems: string[] = [...keeper.warnings];
+  // A forecast outside the on-chain band means no new market for that epoch until the admin re-centres the band (src/bounds.ts). The keeper is healthy and still settles everything, so this is a warning: it is logged and shown on the run page, but it does not fail the run (a failed run emails the owner every tick).
+  const isWarning = (p: string) => /is outside the on-chain band/.test(p);
+  const problems: string[] = keeper.warnings.filter((p: string) => !isWarning(p));
+  const bandWarnings: string[] = keeper.warnings.filter(isWarning);
   if (sol < MIN_SOL) problems.push(`keeper balance ${sol.toFixed(3)} SOL is below ${MIN_SOL}`);
   for (const m of stuck) problems.push(`market ${common.toBig(m.account.id)} expired ${Math.round((t - Number(m.account.expiryTs)) / 60)} min ago and is still open`);
   if (!cfg.keeper.equals(c.kp.publicKey) && !cfg.admin.equals(c.kp.publicKey)) problems.push("this key is neither the keeper nor the admin: it can settle but not open or fund markets");
@@ -71,12 +74,13 @@ async function main() {
     at: new Date().toISOString(), keeper: c.kp.publicKey.toBase58(), rpc: new URL(url).host, rpcFailovers: tried.length - 1, passes, actions: keeper.actionCount,
     seconds: Math.round(Date.now() / 1000 - started), keeperSol: Number(sol.toFixed(4)), marketsOpen: open.length, marketsWaitingToSettle: waiting.length,
     pool: pool ? { deployedUsdc: Number(common.toBig(pool.deployed)) / 1e6, fundingsClosed: pool.fundingsClosed, realisedUsdc: Number(common.toBig(pool.realisedPnl)) / 1e6 } : null,
-    problems,
+    problems, warnings: bandWarnings,
   };
   mkdirSync(new URL("../state/", import.meta.url).pathname, { recursive: true });
   writeFileSync(new URL("../state/health.json", import.meta.url).pathname, JSON.stringify(report, null, 2));
   say("HEALTH " + JSON.stringify(report));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Keeper tick\n\n| | |\n|---|---|\n| RPC | ${report.rpc} (failovers ${report.rpcFailovers}) |\n| Actions this tick | ${report.actions} in ${report.passes} pass(es), ${report.seconds}s |\n| Keeper balance | ${report.keeperSol} SOL |\n| Markets open / waiting to settle | ${report.marketsOpen} / ${report.marketsWaitingToSettle} |\n| Problems | ${problems.length ? problems.join("; ") : "none"} |\n`);
+  for (const w of bandWarnings) say("WARNING:", w);
   if (problems.length) { for (const p of problems) say("PROBLEM:", p); process.exit(1); }
 }
 main().catch((e) => { console.error("tick failed:", String(e?.message ?? e).slice(0, 300)); process.exit(2); });
