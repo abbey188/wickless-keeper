@@ -66,6 +66,26 @@ async function shardAgeSecs(c: Ctx, feed: string): Promise<number> {
   const d = info.data; let o = 8 + 32; o += d[o] === 0 ? 2 : 1; o += 32; return now() - Number(d.readBigInt64LE(o + 20));
 }
 
+
+/** Pay every unpaid position of a settled or voided market to its owner (the program lets anyone submit a claim; the payout can only go to the owner's USDC account). */
+const CLAIM_BATCH = Number(process.env.CLAIM_BATCH ?? "8");
+async function claimPositions(c: Ctx, P: ReturnType<typeof pdas>, key: PublicKey, m: any) {
+  const t = now(); if (t >= Number(m.expiryTs) + Number(m.claimDeadlineSecs)) return;      // after the claim period the position can no longer be paid
+  const owed = m.state === 1 ? toBig(m.owed) : toBig(m.premiumTotal), paid = m.state === 1 ? toBig(m.claimedTotal) : toBig(m.refundedTotal);
+  if (paid >= owed) return;                                                                   // everything owed is paid: skip the account scan
+  const rows = await c.program.account.position.all([{ memcmp: { offset: 8, bytes: key.toBase58() } }]);
+  let done = 0;
+  for (const r of rows) {
+    const a: any = r.account; if (a.claimed) continue; if (done >= CLAIM_BATCH) break;
+    const ata = getAssociatedTokenAddressSync(P.usdc, a.owner);
+    if (!(await c.connection.getAccountInfo(ata))) { log("claim skipped: the owner has no USDC account", r.publicKey.toBase58().slice(0, 8)); continue; }
+    try {
+      const sig = await c.program.methods.claim().accountsPartial({ market: key, vault: P.vault(key), userUsdc: ata, config: P.config, position: r.publicKey, owner: a.owner, tokenProgram: TOKEN_PROGRAM_ID }).rpc();
+      record("claim", key.toBase58(), sig, { position: r.publicKey.toBase58(), owner: a.owner.toBase58() }); done++;
+    } catch (e: any) { log("claim failed", r.publicKey.toBase58().slice(0, 8), String(e?.message ?? e).slice(0, 160)); }
+  }
+}
+
 async function handleMarket(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<typeof readDeployment>, mk: any) {
   const m = mk.account; const key: PublicKey = mk.publicKey; const t = now();
   const feedA = hex(m.feedIdA), feedB = hex(m.feedIdB); const feeds = m.kind === 1 ? [feedA, feedB] : [feedA];
@@ -93,6 +113,7 @@ async function handleMarket(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType<
     const cal = asset && (dep.calibrators[`${asset}_${hrs >= 72 ? 72 : hrs >= 24 ? 24 : 4}H`]);
     if (cal) { try { const sig = await c.program.methods.recordOutcome().accountsPartial({ caller: c.kp.publicKey, calibrator: new PublicKey(cal), market: key, kernel: m.kernel }).rpc(); record("record_outcome", key.toBase58(), sig); } catch (e: any) { log("outcome not recorded:", String(e?.message ?? e).slice(0, 120)); } }
   }
+  try { await claimPositions(c, P, key, m); } catch (e: any) { log("claim scan error:", String(e?.message ?? e).slice(0, 160)); }
   const fundingKey = P.funding(key); const poolFunded = !!(await c.connection.getAccountInfo(fundingKey));
   if (poolFunded) {
     // a pool market: hand the surplus back to the pool as soon as the market is final, record the result, and sweep the rounding dust after the claim period

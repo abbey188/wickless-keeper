@@ -132,6 +132,9 @@
     },
     {
       "name": "claim",
+      "docs": [
+        "Pay a settled or voided position to its owner and close the position account in the same instruction. Needs no signature: the payout can only go to the owner."
+      ],
       "discriminator": [
         62,
         198,
@@ -143,11 +146,6 @@
         210
       ],
       "accounts": [
-        {
-          "name": "user",
-          "writable": true,
-          "signer": true
-        },
         {
           "name": "market",
           "writable": true,
@@ -201,10 +199,14 @@
         },
         {
           "name": "position",
+          "docs": [
+            "The position account is closed in the same instruction and its rent goes to the owner."
+          ],
           "writable": true
         },
         {
           "name": "owner",
+          "writable": true,
           "relations": [
             "position"
           ]
