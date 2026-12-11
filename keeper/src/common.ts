@@ -9,6 +9,8 @@ import { dirname } from "node:path";
 
 // RPC_URL wins, then HELIUS_RPC_URL (a full https URL held in the environment, never in the repo), then the public devnet endpoint.
 export const RPC_URL = process.env.RPC_URL ?? process.env.HELIUS_RPC_URL ?? "https://api.devnet.solana.com";
+// The public devnet endpoint rate-limits (429) and drops requests: say so loudly instead of failing mysteriously. A tick sets RPC_URLS and fails over between endpoints itself.
+if (!process.env.RPC_URL && !process.env.HELIUS_RPC_URL && !process.env.RPC_URLS) console.warn("WARNING: no private RPC is set (RPC_URL or HELIUS_RPC_URL), so this run uses the public devnet endpoint, which rate-limits. Set RPC_URL to your Helius devnet URL.");
 // Hermes price service. The API key is supplied by the environment (HERMES_API_KEY) or by an egress proxy that adds it; it is never stored in this repository.
 export const HERMES_URL = process.env.HERMES_URL ?? "https://pyth.dourolabs.app/hermes";
 export const KEYPAIR_PATH = (process.env.KEYPAIR ?? `${homedir()}/.config/solana/id.json`).replace(/^~/, homedir());

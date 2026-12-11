@@ -143,7 +143,10 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     const [asset, idxS] = spec.split(":"); const idx = Number(idxS);
     const ac = await c.program.account.assetConfig.fetchNullable(P.asset(asset)); if (!ac || !ac.epochs[idx].enabled) continue;
     const e = ac.epochs[idx]; const feedA = hex(ac.feedIdA); const dur = e.durationSecs as number;
-    const live = markets.some((mk) => mk.account.state === 0 && mk.account.kind === ac.kind && hex(mk.account.feedIdA) === feedA && (ac.kind === 0 || hex(mk.account.feedIdB) === hex(ac.feedIdB)) && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
+    const same = markets.filter((mk) => mk.account.state === 0 && mk.account.kind === ac.kind && hex(mk.account.feedIdA) === feedA && (ac.kind === 0 || hex(mk.account.feedIdB) === hex(ac.feedIdB)) && Number(mk.account.expiryTs) - Number(mk.account.openTs) === dur && Number(mk.account.entryCloseTs) > t + 60);
+    // admin-funded mode: a shallow market (a pool market with a small vault) does not count, so a deep one is opened beside it and the app offers the deeper
+    let live = same.length > 0;
+    if (live && !POOL && SEED_USDC > 0n) { let deep = false; for (const mk of same) { const bal = BigInt((await c.connection.getTokenAccountBalance(P.vault(mk.publicKey)).catch(() => ({ value: { amount: "0" } }))).value.amount); if (bal >= SEED_USDC * 500_000n) { deep = true; break; } } live = deep; }
     if (live) continue;
     const feeds = ac.kind === 1 ? [feedA, hex(ac.feedIdB)] : [feedA];
     const stale = (await Promise.all(feeds.map((f) => shardAgeSecs(c, f)))).some((a) => a > 25);
@@ -158,6 +161,10 @@ async function ensureMarkets(c: Ctx, P: ReturnType<typeof pdas>, dep: ReturnType
     const cfg = await c.program.account.config.fetch(P.config);   // read fresh: an earlier create in this pass has taken the previous id
     const id = toBig(cfg.nextMarketId); const market = P.market(id); const vault = P.vault(market); const ata = getAssociatedTokenAddressSync(P.usdc, c.kp.publicKey);
     log(`opening ${asset} epoch ${idx} (${dur}s) market ${id}: forecast sigma ${(sigma * 100).toFixed(2)}% (${stale ? "pushing fresh prices" : "prices fresh"})`);
+    if (!POOL && SEED_USDC > 0n) {   // admin-funded markets: the admin can mint test USDC for itself on devnet, so a market is never left short
+      const have = BigInt((await c.connection.getTokenAccountBalance(ata).catch(() => ({ value: { amount: "0" } }))).value.amount);
+      if (have < SEED_USDC * 2_000_000n) { const ms = await c.program.methods.adminMint(bn(200_000_000_000)).accountsPartial({ admin: c.kp.publicKey, config: P.config, usdcMint: P.usdc, mintAuthority: P.mintAuth, adminUsdc: ata, tokenProgram: TOKEN_PROGRAM_ID }).rpc(); log("minted 200,000 test USDC to the admin", ms); }
+    }
     const sig = await withPrices(c, feeds, stale ? "push" : "existing", async (get) => [
       await c.program.methods.createMarket(idx, bn(Math.round(sigma * 1e12))).accountsPartial({ authority: c.kp.publicKey, config: P.config, asset: P.asset(asset), kernel: e.kernel, market, vault, usdcMint: P.usdc, priceA: get(feedA), priceB: get(ac.kind === 1 ? hex(ac.feedIdB) : feedA), tokenProgram: TOKEN_PROGRAM_ID, systemProgram: new PublicKey("11111111111111111111111111111111") }).instruction(),
       POOL
